@@ -1,0 +1,121 @@
+AUDIT PROTOCOL, ROUND 3
+
+Frozen 2026-12-12, before any round-3 analysis was run. Shared definitions are unchanged from rounds 1-2:
+- test pairs: results/pairs.npz, split == 1 (525 malicious, 2,000,000 sampled benign); fit pairs: split == 0;
+- anomaly score = -logit for main and EncG; auth evidence = +logit;
+- strict hit: score > 99.5th percentile of the relevant benign scores; interpolated ROC TPR is always reported alongside;
+- off-host = source host other than C17693 (21 edges: C19932, C22409, C18025).
+
+E1-E3 use the saved scores and run on the CPU. E4 and E5 retrain models and get their own addenda before they run.
+No configuration is selected by test score. Every variant listed here is reported, whatever its outcome.
+
+
+E2 Cluster bootstrap for edge-level rates (audits/round3.py)
+-------------------------------------------------------------
+Detectors, per seed 0-4: Main GNN, EncG, MLN main+EncG (R2, R3; proxy-fitted), KnowGraph re-impl. (R1-R3; proxy-fitted),
+knowledge MLN R1-R4 with w = 4. Once (deterministic): rule (NTLM + first access), host age, N1 new edge.
+Resampling, B = 2,000, numpy seed 0. In each replicate:
+ - benign: resample the 2M benign scores with replacement; this gives the replicate's 0.5% threshold, shared by all detectors;
+ - positives, scheme C1: resample (source host, 30-min window) clusters with replacement, stratified by host;
+ - positives, scheme C2: the same with (source host, day) clusters.
+Report per detector and seed (2.5/50/97.5 percentiles): strict pooled TPR, strict off-host TPR (fraction and scaled to 21),
+clusters per host. Wilson intervals are reported next to them. No hypothesis test. Hosts are not resampled (only 3-4 hosts).
+
+
+E3 Rule weights trained on real attacks from one host (audits/round3.py; uses test labels)
+--------------------------------------------------------------------------------------------
+Benign split: the 2M benign test pairs are split into halves A and B at random (numpy seed 0), the same for every model seed.
+E3a, host split: fit on the 504 C17693 positives + half A; test on the 21 off-host positives + half B; threshold = 99.5th
+percentile of half-B benign scores.
+E3b, time split within C17693: positives in windows <= the median C17693 window form the fit part. Fit on early C17693
+positives + half A; test on late C17693 positives + the 21 off-host positives + half B. Late and off-host hits are reported
+separately.
+Fitting: class-balanced weighted BCE (positive weight = n_benign_fit / n_pos_fit), L-BFGS, L2 penalty 1e-3, initial w = a = 1.
+Configurations, each fitted per model seed 0-4:
+ S1 KnowGraph rules R1-R3; predicates main, auth (learned), encg
+ S2 R1-R3 with the observed NTLM share (Laplace log-odds) instead of auth
+ S3 R1-R4: main, observed NTLM, encg, first access
+ S4 logistic regression without rules (class_weight = balanced, C = 1) on [main, auth, encg, ntlm, first]
+ Reference: the proxy-fitted KnowGraph re-impl. and knowledge MLN w = 4 on the same test half, not refitted.
+Report: strict off-host and per-host hits, interpolated TPR at 0.5% FPR, late-C17693 hits (E3b), fitted weights and the sign
+of R1 per seed.
+Decision rule (E3a):
+ - every configuration has <= 2 off-host hits in at least 4 of 5 seeds: supervision with real attacks from the dominant host
+   does not change the off-host result;
+ - any configuration has >= 5 off-host hits in at least 4 of 5 seeds: the choice of supervision matters;
+ - otherwise: inconclusive, reported with the counts.
+E3 uses test labels. It bounds what supervision could achieve and is not a deployable detector.
+
+
+E1 Alternative proxy labels for the rule weights (audits/round3_proxies.py)
+----------------------------------------------------------------------------
+Fit windows: the last 4 pre-attack windows (pairs['holdout_windows']), as for P0.
+ P0 uniformly sampled non-edges (the existing fit pairs)
+ P1 time-shifted real edges: per fit window w, sample (numpy seed 0) as many directed C->C pairs as w has observed edges,
+    uniformly from the distinct pairs seen in earlier training windows but not in w; each keeps the NTLM share of its most
+    recent earlier occurrence
+ P2 degree-matched non-edges: per fit window w, src from w's out-degree and dst from w's in-degree distribution, rejecting
+    self-pairs and pairs observed in w; same count as w's observed edges
+Scoring: the saved seed models on the CPU (main and auth: state after window w; EncG: subgraphs from w's graph with the
+same caps and per-window RNG as encg.py).
+Fits per seed: P0, P1, P2 with the learned auth predicate; P1 with the observed NTLM share in place of auth (undefined for
+the non-edges of P0 and P2).
+Report: R1 weight per seed; delta_NTLM = mean NTLM evidence on proxies - on observed fit-window edges; test TPR at 0.5% FPR,
+strict off-host and per-host hits.
+Original prediction: sign(R1) = sign(delta) in at least 4 of 5 seeds for every defined case (|delta| < 0.005: no prediction).
+This prediction was superseded by addendum A before E1 was run.
+
+
+Monitoring and abort rules
+--------------------------
+Sanity checks before trusting results (abort and fix if violated): the cached test scores load with 2,000,525 test pairs;
+the proxy-fitted KnowGraph re-impl. reproduces the round-2 TPR at 0.5% FPR per seed within 1e-3; the benign 0.5% thresholds
+match round 2. Checking outputs for plausibility is not selection.
+
+
+Addendum A (2026-12-12, after E3 and before any E1 computation)
+---------------------------------------------------------------
+Two facts known before E1 show that its original prediction is badly posed for P0:
+ 1. In round 1, proxy anomalies already had a slightly higher mean auth probability than observed edges in every seed
+    (delta about +0.007 to +0.04), yet R1 < 0 in every seed.
+ 2. E3: R1 stays negative (-2.9 to -4.0) when fitted on real attack labels with the learned auth predicate, and turns
+    positive (+5.2 to +6.2) with the observed NTLM share.
+Both point to the learned predicate, not only to the proxy labels, as what sets R1's sign. R1's clause weight also trades off
+against the auth scale a_auth, so a sign comparison based on mean probabilities is not a valid test.
+Revised hypotheses (variants, scoring and reporting otherwise unchanged; P0, P1, P2 all run and reported):
+ H-pred: with the learned auth predicate, R1 < 0 in at least 4 of 5 seeds for each of P0, P1, P2. Supported if this holds
+   for all three; refuted for any proxy type with R1 > 0 in at least 4 of 5 seeds; otherwise mixed.
+ H-proxy: for P1 with the observed NTLM share, sign(R1) = sign(delta_obs) in at least 4 of 5 seeds, where delta_obs = mean
+   observed NTLM share of the P1 proxies - that of the observed fit-window edges. Not applied if |delta_obs| < 0.005.
+ Also reported: a_auth for every learned-auth fit, and the original mean-probability delta, labelled as superseded.
+Additional sanity check: CPU rescoring of the existing P0 fit pairs reproduces the saved fit-pair logits (max |difference|
+< 1e-3 for main and auth; correlation > 0.999 for EncG). E1 aborts otherwise.
+
+
+Addendum B (2026-12-12, before any E4 computation): E4 larger EncG subgraphs (audits/fidelity.py)
+---------------------------------------------------------------------------------------------------
+Caps: 200 neighbours per hop and 1,000 nodes, against the original 50 and 200
+(encg.py --max_nb 200 --max_nodes 1000 --tag _cap1000; default behaviour unchanged). Training batch 512 as before; the scoring
+batch size does not change the scores (eval mode). Subgraph sampling is seeded per window, so the number of extraction
+workers does not change results. Seed 0 runs first; seeds 1-4 follow if the run fits the time and resource limits of our
+machine, otherwise seeds 1-2 (3 in total). If memory or time fails, caps of 100 and 500 are used and reported.
+The learned MLN (KnowGraph R1-R3, learned auth) and the MLN with R2-R3 are refitted on the new EncG scores with the round-2
+proxy procedure; main and auth scores are reused.
+Decision rule: the caps are immaterial if the KnowGraph re-impl.'s pooled TPR stays within the capped version's seed range
+[min, max] and off-host hits are <= 2/21 in every seed.
+
+
+Addendum C (2026-12-12, before any E5 model training): E5 NTLM-only graph (src/prep_ntlm.py, audits/fidelity.py)
+------------------------------------------------------------------------------------------------------------------
+Data: data/prep_ntlm keeps the (window, src, dst) units of data/prep with at least one NTLM event and sets cnt to their NTLM
+event count: 14,819,684 computer-to-computer units, all 525 positives kept. The raw logs are not re-read; first-access counts
+come from all authentication types and are capped at the NTLM count (affects only R4 and the first-access baseline).
+Pairs: make_pairs.py with the same settings (seed 0, 4 holdout windows, 2M benign): 48,466 fit and 2,000,525 test pairs.
+Models: main GNN and EncG retrained per seed with default settings (EncG caps 50/200). The auth model is not trained (every
+edge is NTLM).
+Configurations: main GNN; EncG; MLN with R2-R3 (proxy-fitted); knowledge MLN R2-R4 with w = 4 (without R1); baselines first
+access alone (NTLM is constant), host age, new edge.
+Seeds 0-4, one at a time, after E4 has finished.
+Decision rule, report whether: (a) the main GNN detects about 0 at 0.5% FPR (TPR < 0.02 in every seed); (b) the R2-R3 MLN
+raises pooled TPR over the main GNN in every seed; (c) off-host strict hits are <= 2/21 for every learned configuration in
+every seed.
