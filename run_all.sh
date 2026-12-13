@@ -23,6 +23,23 @@ python audits/round1.py "$ROOT" "$RES/round1.json"
 for s in $SEEDS; do python audits/prospective.py "$ROOT" "$RES/prospective" --seed "$s"; done
 python audits/round2.py "$ROOT" "$RES/round2.json"
 python audits/encg_burst.py "$ROOT" "$RES/encg_burst.json"
+CUDA_VISIBLE_DEVICES="" python audits/round3.py "$ROOT" "$RES/round3.json"
+CUDA_VISIBLE_DEVICES="" python audits/round3_explore.py "$ROOT" "$RES/round3_explore.json"
+CUDA_VISIBLE_DEVICES="" python audits/round3_proxies.py "$ROOT" "$RES/round3_proxies.json"
+
+# fidelity checks: larger EncG subgraphs, and every model retrained on the NTLM-only graph
+mkdir -p "$RES/caps/logs" "$RES/ntlm/logs"
+python src/prep_ntlm.py "$PREP" data/prep_ntlm
+python src/make_pairs.py data/prep_ntlm "$RES/ntlm/pairs.npz" --holdout 4 --n_benign 2000000 --seed 0
+for s in $SEEDS; do
+  python src/encg.py "$PREP" "$RES/caps" --pairs "$RES/pairs.npz" --seed "$s" --max_nb 200 --max_nodes 1000 --tag _cap1000 > "$RES/caps/logs/encg_s$s.log"
+  python src/main_model.py data/prep_ntlm "$RES/ntlm" --pairs "$RES/ntlm/pairs.npz" --seed "$s" > "$RES/ntlm/logs/main_s$s.log"
+  python src/encg.py       data/prep_ntlm "$RES/ntlm" --pairs "$RES/ntlm/pairs.npz" --seed "$s" > "$RES/ntlm/logs/encg_s$s.log"
+done
+python audits/fidelity.py --name caps --prep "$PREP" --pairs "$RES/pairs.npz" --main "$RES" --auth "$RES" \
+  --encg "$RES/caps" --encg_tag _cap1000 --out "$RES/fidelity_caps.json"
+python audits/fidelity.py --name ntlm --prep data/prep_ntlm --pairs "$RES/ntlm/pairs.npz" --main "$RES/ntlm" \
+  --encg "$RES/ntlm" --out "$RES/fidelity_ntlm.json"
 
 # sanity check against the counts reported in the paper
 python - "$ROOT" <<'EOF'
