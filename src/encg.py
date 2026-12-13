@@ -4,9 +4,9 @@ The subgraph of (u, v) is taken from the window's undirected graph with the targ
 removed. Nodes get double-radius labels and the model is a 3-layer GCN with mean/max
 pooling. Positives are observed training edges, negatives sampled non-edges.
 Hub nodes have thousands of neighbours, so neighbourhoods are sampled (MAX_NB per hop)
-and subgraphs are capped at 200 nodes.
+and subgraphs are capped at 200 nodes; --max_nb and --max_nodes raise both caps.
 
-python encg.py DATA_DIR OUT_DIR --pairs PAIRS.npz [--seed 0] [--workers 48]
+python encg.py DATA_DIR OUT_DIR --pairs PAIRS.npz [--seed 0] [--workers 48] [--max_nb 50 --max_nodes 200 --tag '']
 """
 import argparse, os, time
 from multiprocessing import Pool
@@ -50,7 +50,11 @@ def hop_dist(adj, root, other, rng):
     return d
 
 
-def subgraph(adj, u, v, max_nodes=200, rng=None):
+MAX_NODES = 200
+
+
+def subgraph(adj, u, v, max_nodes=None, rng=None):
+    max_nodes = max_nodes or MAX_NODES
     rng = rng or np.random.default_rng(0)
     du, dv = hop_dist(adj, u, v, rng), hop_dist(adj, v, u, rng)
     rest = [n for n in dict.fromkeys(list(du) + list(dv)) if n not in (u, v)]
@@ -115,7 +119,12 @@ def main():
     ap.add_argument('--epochs', type=int, default=20)
     ap.add_argument('--workers', type=int, default=48)
     ap.add_argument('--max_day', type=int, default=None)
+    ap.add_argument('--max_nb', type=int, default=50)
+    ap.add_argument('--max_nodes', type=int, default=200)
+    ap.add_argument('--tag', default='', help='suffix for output files, e.g. _cap1000')
     a = ap.parse_args()
+    global MAX_NB, MAX_NODES
+    MAX_NB, MAX_NODES = a.max_nb, a.max_nodes
     torch.manual_seed(a.seed); rng = np.random.default_rng(a.seed)
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     os.makedirs(a.out, exist_ok=True)
@@ -159,9 +168,9 @@ def main():
         auc = roc_auc_score(y[va].numpy(), torch.cat(ps).numpy())
         print(f'ep {ep} val_auc {auc:.4f} {time.time()-t0:.0f}s', flush=True)
         if auc > best:
-            best = auc; torch.save(model.state_dict(), os.path.join(a.out, f'encg_seed{a.seed}.pt'))
+            best = auc; torch.save(model.state_dict(), os.path.join(a.out, f'encg{a.tag}_seed{a.seed}.pt'))
 
-    model.load_state_dict(torch.load(os.path.join(a.out, f'encg_seed{a.seed}.pt'))); model.eval()
+    model.load_state_dict(torch.load(os.path.join(a.out, f'encg{a.tag}_seed{a.seed}.pt'))); model.eval()
     P = dict(np.load(a.pairs))
     out = np.zeros(len(P['win']), np.float32)
     wins = np.unique(P['win']).tolist()
@@ -179,7 +188,7 @@ def main():
                     vals.append(model(to_batch(sg[i:i + 4096]).to(dev)).cpu())
                 out[ids[w]] = torch.cat(vals).numpy() if vals else []
         print(f'scored windows {s + len(blk)}/{len(wins)} {time.time()-t0:.0f}s', flush=True)
-    np.savez_compressed(os.path.join(a.out, f'encg_scores_seed{a.seed}.npz'), logit=out, best_val_auc=best)
+    np.savez_compressed(os.path.join(a.out, f'encg{a.tag}_scores_seed{a.seed}.npz'), logit=out, best_val_auc=best)
     print('done', best)
 
 
