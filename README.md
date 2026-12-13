@@ -1,6 +1,6 @@
-# What LANL Rewards
+# LANL edge validity audits
 
-Code for the paper *What LANL Rewards: One Source Host Accounts for Most of a Neuro-Symbolic Lateral-Movement Detector's Gain*.
+Code for a measurement study of lateral-movement detection on the LANL authentication data.
 
 We re-implement the LANL components of KnowGraph (Zhou et al., CCS 2024): an Euler-style main model, the authentication model, EncG, and a per-edge Markov logic network solved exactly. KnowGraph has no public code, so this is our own implementation, not the authors'. We then audit what the LANL labels reward: the red-team labels, twelve edge constructions, rule-weight ablations, alternative proxy labels, supervision with real attack labels, alert budgets, prospective scoring, simple no-learning baselines, and two fidelity checks that retrain the models (larger EncG subgraphs and an NTLM-only graph). Each audit was written down in `protocols/` before it was run.
 
