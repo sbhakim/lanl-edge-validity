@@ -33,7 +33,7 @@ time,user@domain,source computer,destination computer
 150885,U620@DOM1,C17693,C1003
 ```
 
-The red-team file lists only part of the exercise. All of its events come from four source computers, and C17693 accounts for 701 of the 749. The first event (second 150,885) splits training from testing.
+The red-team file lists only part of the exercise. All of its events come from four source computers, and C17693 accounts for 701 of the 749. Testing starts with the 30-minute window that contains the first red-team event (second 150,885).
 
 ## Setup
 
@@ -45,7 +45,7 @@ data/
   redteam.txt.gz
 ```
 
-`run_all.sh` writes the preprocessed edges to `data/prep/` (about 1 h, ~250 MB) and everything else to `results/`. Neither directory is tracked by git.
+`run_all.sh` writes the preprocessed edges to `data/prep/` (about 1 h, ~250 MB) the NTLM-only graph to `data/prep_ntlm/`, and experiment outputs to `results/`. None of these is tracked by git.
 
 ## Notes on preprocessing
 

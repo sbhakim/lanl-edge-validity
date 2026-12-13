@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Full pipeline, from the raw LANL files to every number in the paper.
-# Expects data/auth.txt.gz and data/redteam.txt.gz. Takes about a day on one GPU.
+# Expects data/auth.txt.gz and data/redteam.txt.gz. Takes about two days on one GPU.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(pwd); PREP=data/prep; RES=results; SEEDS="0 1 2 3 4"
