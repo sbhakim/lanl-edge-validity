@@ -75,4 +75,4 @@ It prints per-host detections at a strict 0.5% FPR threshold, results with and w
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Questions and bug reports are welcome as GitHub issues.
+MIT, see [LICENSE](LICENSE).
